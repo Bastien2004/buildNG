@@ -1,0 +1,8 @@
+.env
+data/
+archive/
+*.tar.gz
+*.zip
+*.mcworld
+*.sqlite*
+__pycache__/

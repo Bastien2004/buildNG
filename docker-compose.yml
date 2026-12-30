@@ -1,0 +1,35 @@
+name: guideon-build
+
+services:
+  portail:
+    build: .
+    image: guideon-build:local
+    container_name: guideon-build
+    restart: unless-stopped        # redémarre avec le VPS
+    init: true
+    user: "${PORTAIL_UID:?}:${PORTAIL_GID:?}"
+    environment:
+      ORIGINE: ${ORIGINE:-https://build.guideon.dev}
+      PROXY_HOTE: ${PROXY_HOTE:?}
+      DOSSIER_DONNEES: /data
+      DOSSIER_ARCHIVE: /archive
+      DEBIT_MAX_MO: ${DEBIT_MAX_MO:-20}
+    volumes:
+      - ./data:/data               # comptes et journaux
+      - ./archive:/archive:ro      # seul dossier de la map visible, en lecture seule
+    # Aucun port publié : seul le réseau du proxy atteint le portail.
+    networks: [proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+
+networks:
+  proxy:
+    external: true
+    name: ${RESEAU_PROXY:?}
