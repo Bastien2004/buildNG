@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { cleIp } from './comptes.js';
 
 const MORCEAU = 256 * 1024;
 
@@ -38,12 +39,16 @@ export function creerTelechargements(db, comptes, config) {
   });
 
   return {
-    placeLibre: (id) => actifs.size < config.telechargementsTotal
-      && db.prepare('SELECT COUNT(*) n FROM telechargements WHERE utilisateur_id = ? AND le > ?').get(id, Date.now() - 3600_000).n < config.nouveauxTelechargementsParHeure
-      && [...actifs.values()].filter((t) => t.utilisateurId === id).length < config.telechargementsParCompte,
+    // Sur un compte partagé, chaque visiteur (adresse IP) a ses propres limites et sa propre progression.
+    placeLibre({ id, partage }, ip) {
+      const lui = (t) => !partage || cleIp(t.ip) === cleIp(ip);
+      return actifs.size < config.telechargementsTotal
+        && db.prepare('SELECT ip FROM telechargements WHERE utilisateur_id = ? AND le > ?').all(id, Date.now() - 3600_000).filter(lui).length < config.nouveauxTelechargementsParHeure
+        && [...actifs.values()].filter((t) => t.utilisateurId === id && lui(t)).length < config.telechargementsParCompte;
+    },
 
-    progression(id) {
-      const l = db.prepare('SELECT * FROM telechargements WHERE utilisateur_id = ? ORDER BY id DESC LIMIT 1').get(id);
+    progression({ id, partage }, ip) {
+      const l = db.prepare('SELECT * FROM telechargements WHERE utilisateur_id = ?1 AND (?2 = 0 OR ip = ?3) ORDER BY id DESC LIMIT 1').get(id, partage, ip);
       if (!l) return null;
       const enCours = [...actifs.values()].filter((t) => t.ligne === l.id);
       return {
@@ -55,7 +60,7 @@ export function creerTelechargements(db, comptes, config) {
     async envoyer(req, res, utilisateur, fichier, ip) {
       // Place réservée avant toute attente : des demandes simultanées ne dépassent pas la limite.
       const cle = Symbol('transfert');
-      const suivi = { utilisateurId: utilisateur.id, envoyes: 0, statut: 'interrompu', ligne: null };
+      const suivi = { utilisateurId: utilisateur.id, ip, envoyes: 0, statut: 'interrompu', ligne: null };
       actifs.set(cle, suivi);
       let fd, minuteur;
       try {

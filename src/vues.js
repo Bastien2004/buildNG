@@ -41,7 +41,7 @@ ${script && h`<script src="${actifs['app.js']}" defer></script>`}
   <nav aria-label="Navigation principale">
   ${session ? h`
     ${session.utilisateur.role === 'admin' && h`<a href="/admin">Administration</a>`}
-    <a href="/compte">Mon compte</a>
+    ${!session.utilisateur.partage && h`<a href="/compte">Mon compte</a>`}
     <form method="post" action="/deconnexion">${csrf(session)}<button class="lien">Se déconnecter</button></form>`
     : h`<a href="/connexion">Se connecter</a>`}
   </nav>
@@ -118,7 +118,7 @@ ${script && h`<script src="${actifs['app.js']}" defer></script>`}
         <ul class="comptes">
         ${utilisateurs.map((u) => h`<li>
           <div class="resume"><strong>${u.identifiant}</strong>
-            <span>${u.role === 'admin' ? 'Administrateur' : 'Membre'}</span>
+            <span>${u.role === 'admin' ? 'Administrateur' : u.partage ? 'Compte partagé' : 'Membre'}</span>
             <span class="${u.actif ? 'ok' : 'ko'}">${u.actif ? 'Accès actif' : 'Accès révoqué'}</span>
             <span>${u.derniere ? `Vu le ${dateCourte.format(u.derniere)}` : 'Jamais connecté'}</span></div>
           ${u.id === moi ? h`<p class="detail">C’est ton compte. Ton mot de passe se change dans « Mon compte ».</p>` : h`<details><summary>Gérer ${u.identifiant}</summary>

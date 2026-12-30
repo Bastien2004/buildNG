@@ -7,6 +7,7 @@ import { creerComptes, ErreurSaisie } from './comptes.js';
 const AIDE = `Commandes :
   lister
   ajouter <identifiant> [admin]     crée un compte (membre par défaut)
+  partager <identifiant>            compte pour tout le monde, mot de passe généré (relancer = nouveau mot de passe)
   mot-de-passe <identifiant>        change le mot de passe et ferme les sessions
   revoquer <identifiant>            coupe l'accès immédiatement
   reactiver <identifiant>
@@ -45,6 +46,7 @@ try {
       for (const u of comptes.lister()) console.log(`${u.identifiant.padEnd(33)}${u.role.padEnd(8)}${u.actif ? 'actif' : 'révoqué'}`);
       break;
     case 'ajouter': await comptes.creer(identifiant ?? '', await demander(), role ?? 'membre'); console.log('Compte ajouté.'); break;
+    case 'partager': { const mdp = await comptes.partager(identifiant ?? ''); console.log(`Compte partagé prêt.\n  Identifiant  : ${identifiant}\n  Mot de passe : ${mdp}`); break; }
     case 'mot-de-passe': { const u = compte(); await comptes.changerMotDePasse(u.id, await demander()); console.log('Mot de passe changé.'); break; }
     case 'revoquer': comptes.revoquer(compte().id); console.log('Accès révoqué.'); break;
     case 'reactiver': comptes.reactiver(compte().id); console.log('Accès réactivé.'); break;

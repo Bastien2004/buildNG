@@ -56,6 +56,10 @@ export function ouvrirBase(dossier) {
       le INTEGER NOT NULL
     );
   `);
+  // Colonne ajoutée après la première mise en ligne : les bases existantes la reçoivent ici.
+  if (!db.prepare('PRAGMA table_info(utilisateurs)').all().some((c) => c.name === 'partage')) {
+    db.exec('ALTER TABLE utilisateurs ADD COLUMN partage INTEGER NOT NULL DEFAULT 0');
+  }
   db.prepare("INSERT OR IGNORE INTO reglages VALUES ('cle_journal', ?)").run(crypto.randomBytes(32).toString('hex'));
   return db;
 }

@@ -57,6 +57,21 @@ export function creerComptes(db, config) {
       }
     },
 
+    // Un compte partagé sert à tout le monde : il ne peut que télécharger, et seul un
+    // administrateur change son mot de passe. Relancé sur le même compte, le mot de passe est renouvelé.
+    async partager(identifiant) {
+      const lettres = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const mdp = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => lettres[crypto.randomInt(lettres.length)]).join('')).join('-');
+      const u = api.parIdentifiant(identifiant);
+      if (u && !u.partage) throw new ErreurSaisie('Cet identifiant est déjà pris par un compte personnel.');
+      if (u) await api.changerMotDePasse(u.id, mdp);
+      else {
+        await api.creer(identifiant, mdp, 'membre');
+        faire('UPDATE utilisateurs SET partage = 1 WHERE identifiant = ?', identifiant);
+      }
+      return mdp;
+    },
+
     // Changer version_acces ferme les sessions et coupe les téléchargements en cours.
     async changerMotDePasse(id, mdp, garde = () => {}) {
       verifierMotDePasse(mdp);

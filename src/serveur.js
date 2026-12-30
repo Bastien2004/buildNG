@@ -100,6 +100,10 @@ export function creerServeur(config = lireConfig()) {
   const rediriger = (res, vers) => res.writeHead(303, { Location: vers }).end();
 
   const exigerSession = (ctx) => { if (!ctx.session) throw new ErreurHttp(401); };
+  const exigerPersonnel = (ctx) => {
+    exigerSession(ctx);
+    if (ctx.session.utilisateur.partage) throw new ErreurHttp(403, 'Compte partagé', 'Ce compte sert à tout le monde : son mot de passe ne se change pas ici.');
+  };
   const exigerAdmin = (ctx) => {
     exigerSession(ctx);
     if (ctx.session.utilisateur.role !== 'admin') throw new ErreurHttp(403, 'Accès réservé', 'Cette page est réservée aux administrateurs.');
@@ -133,7 +137,7 @@ export function creerServeur(config = lireConfig()) {
     const { utilisateur } = ctx.session;
     const fichier = (await archiveActuelle(config.dossierArchive))?.fichiers.find((f) => f.id === id);
     if (!fichier) throw new ErreurHttp(404, 'Archive absente', 'Aucune archive n’est disponible pour le moment.');
-    if (ctx.req.method === 'GET' && !telechargements.placeLibre(utilisateur.id)) {
+    if (ctx.req.method === 'GET' && !telechargements.placeLibre(utilisateur, ctx.ip)) {
       throw new ErreurHttp(429, 'Trop de téléchargements', 'Attends la fin d’un téléchargement en cours, ou réessaie dans une heure.');
     }
     await telechargements.envoyer(ctx.req, ctx.res, utilisateur, fichier, ctx.ip);
@@ -170,12 +174,12 @@ export function creerServeur(config = lireConfig()) {
     'GET /telecharger/zip': telecharger('zip'),
     'GET /telecharger/mcworld': telecharger('mcworld'),
     'GET /api/progression': async (ctx) => {
-      const corps = ctx.session ? JSON.stringify(telechargements.progression(ctx.session.utilisateur.id)) : '{"erreur":"session"}';
+      const corps = ctx.session ? JSON.stringify(telechargements.progression(ctx.session.utilisateur, ctx.ip)) : '{"erreur":"session"}';
       ctx.res.writeHead(ctx.session ? 200 : 401, { 'Content-Type': 'application/json' }).end(corps);
     },
-    'GET /compte': async (ctx) => { exigerSession(ctx); envoyerHtml(ctx.req, ctx.res, vues.compte({ session: ctx.session })); },
+    'GET /compte': async (ctx) => { exigerPersonnel(ctx); envoyerHtml(ctx.req, ctx.res, vues.compte({ session: ctx.session })); },
     'POST /compte': async (ctx) => {
-      exigerSession(ctx);
+      exigerPersonnel(ctx);
       const { utilisateur } = ctx.session;
       const mdp = ctx.form.get('mdp') ?? '';
       try {

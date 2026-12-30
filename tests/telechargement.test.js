@@ -70,9 +70,10 @@ test('progression, limite par compte, puis coupure à la révocation', async () 
   const t = Date.now();
   await Promise.all([a, b].filter((x) => x.statut === 200).map((x) => x.fin));
   assert.ok(Date.now() - t < 2500, 'coupé rapidement');
-  await attendre(100);
-  const lignes = s.comptes.derniersTelechargements();
-  assert.ok(lignes.some((l) => l.statut === 'revoque' && l.envoyes < l.total));
+  // Le serveur écrit la ligne après sa pause de débit limité, un peu après la coupure.
+  const coupe = () => s.comptes.derniersTelechargements().some((l) => l.statut === 'revoque' && l.envoyes < l.total);
+  for (let i = 0; i < 20 && !coupe(); i++) await attendre(100);
+  assert.ok(coupe());
   await s.fermer();
 });
 
