@@ -8,7 +8,8 @@ export PATH=$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin
 cd "$(dirname "$0")/.."
 SCRIPT=${SCRIPT_BEDROCK:-/home/debian/update-bedrock-build.sh}
 SERVEUR=${SERVEUR_BEDROCK:-/home/debian/bedrock-server}
-ATTENTE=${ATTENTE_REPONSE:-90}
+SERVICE=${SERVICE_BEDROCK:-bedrock}
+ATTENTE=${ATTENTE_REPONSE:-40}
 PLACE_MIN_KO=${PLACE_MIN_KO:-4000000}
 DEMANDE=data/maj-serveur.demande
 ETAT=archive/serveur-build.json
@@ -45,9 +46,21 @@ CODE=0
 if [ "$CODE" -ne 0 ]; then echo "Code de sortie : $CODE" >> archive/maj-serveur.log; ecrire erreur "$(date +%s)"; exit 0; fi
 
 PORT=$(sed -n 's/^server-port=\([0-9]*\).*/\1/p' "$SERVEUR/server.properties")
-FIN=$((SECONDS + ATTENTE))
-while [ "$SECONDS" -lt "$FIN" ]; do
-  if [ -n "$(curl -fs -m 5 "http://127.0.0.1:${PORT:-19132}/v1/join" 2>/dev/null || true)" ]; then ecrire termine "$(date +%s)"; exit 0; fi
-  sleep 3
-done
+repond() {
+  local fin=$((SECONDS + ATTENTE))
+  while :; do
+    [ -z "$(curl -fs -m 5 "http://127.0.0.1:${PORT:-19132}/v1/join" 2>/dev/null || true)" ] || return 0
+    [ "$SECONDS" -lt "$fin" ] || return 1
+    sleep 2
+  done
+}
+# Il arrive que Bedrock démarre sans ouvrir son port : personne ne peut entrer. Un simple
+# redémarrage suffit. Survie ne risque rien : le service doit lancer l'exécutable de Build.
+for essai in 1 2 3; do
+  if repond; then ecrire termine "$(date +%s)"; exit 0; fi
+  [ "$essai" -lt 3 ] || break
+  systemctl show -p ExecStart "$SERVICE" 2>/dev/null | grep -F "$SERVEUR/bedrock_server" > /dev/null || { echo "Le service $SERVICE n'est pas celui de Build : pas de redémarrage."; break; }
+  echo "Port ${PORT:-19132} fermé : redémarrage de $SERVICE ($essai sur 2)."
+  sudo -n systemctl restart "$SERVICE" < /dev/null || break
+done >> archive/maj-serveur.log 2>&1 9>&-
 ecrire a_verifier "$(date +%s)"
