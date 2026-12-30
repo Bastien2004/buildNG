@@ -66,3 +66,20 @@ if (suivi) {
   }).catch(() => {});
   for (const lien of document.querySelectorAll('[data-telecharger]')) lien.addEventListener('click', () => suivre());
 }
+
+// État de la mise à jour du serveur Minecraft, relu tant qu'elle n'est pas finie.
+const serveur = document.querySelector('#serveur[data-suivre]');
+if (serveur) {
+  const relire = async () => {
+    try {
+      const r = await fetch('/api/serveur');
+      if (!r.ok) return;
+      const e = await r.json();
+      serveur.querySelector('#serveur-texte').textContent = e.texte;
+      serveur.querySelector('form').hidden = !e.libre;
+      if (!e.suivre) return;
+    } catch { /* coupure passagère : on réessaie */ }
+    setTimeout(relire, 5000);
+  };
+  setTimeout(relire, 5000);
+}

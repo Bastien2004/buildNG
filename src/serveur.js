@@ -9,6 +9,7 @@ import { ouvrirBase } from './db.js';
 import { creerComptes, ErreurSaisie } from './comptes.js';
 import { creerTelechargements } from './telechargement.js';
 import { archiveActuelle } from './archive.js';
+import { creerBedrock } from './bedrock.js';
 import { creerVues } from './vues.js';
 
 const COOKIE = '__Host-guideon_build';
@@ -26,6 +27,7 @@ for (const nom of ['app.js', 'style.css']) {
 }
 
 const MESSAGES = {
+  serveur: 'La mise à jour du serveur Build est demandée.',
   ajoute: 'Le compte est ajouté.', mdp: 'Le mot de passe est changé. Les sessions de ce compte sont fermées.',
   revoque: 'L’accès est révoqué. Les sessions et téléchargements de ce compte sont coupés.',
   reactive: 'L’accès est réactivé.', supprime: 'Le compte est supprimé.',
@@ -57,6 +59,7 @@ export function creerServeur(config = lireConfig()) {
   const db = ouvrirBase(config.dossierDonnees);
   const comptes = creerComptes(db, config);
   const telechargements = creerTelechargements(db, comptes, config);
+  const bedrock = creerBedrock(config);
   const vues = creerVues(actifs);
   comptes.purger();
   const purge = setInterval(() => { try { comptes.purger(); } catch (e) { console.error(e); } }, 3600_000);
@@ -110,7 +113,7 @@ export function creerServeur(config = lireConfig()) {
   };
   const pageAdmin = (ctx, extra = {}, statut = 200) => envoyerHtml(ctx.req, ctx.res, vues.admin({
     session: ctx.session, utilisateurs: comptes.lister(), connexions: comptes.dernieresConnexions(),
-    telechargements: comptes.derniersTelechargements(), message: MESSAGES[ctx.url.searchParams.get('ok')], ...extra,
+    telechargements: comptes.derniersTelechargements(), serveur: bedrock.etat(), message: MESSAGES[ctx.url.searchParams.get('ok')], ...extra,
   }), statut);
   const actionAdmin = (ok, action) => async (ctx) => {
     exigerAdmin(ctx);
@@ -196,6 +199,15 @@ export function creerServeur(config = lireConfig()) {
       rediriger(ctx.res, '/connexion?ok=mdp-change');
     },
     'GET /admin': async (ctx) => { exigerAdmin(ctx); pageAdmin(ctx); },
+    'GET /api/serveur': async (ctx) => {
+      const admin = ctx.session?.utilisateur.role === 'admin';
+      ctx.res.writeHead(admin ? 200 : 403, { 'Content-Type': 'application/json' }).end(admin ? JSON.stringify(bedrock.etat()) : '{}');
+    },
+    'POST /admin/serveur': actionAdmin('serveur', (f, ctx) => {
+      if (f.get('confirme') !== 'oui') throw new ErreurSaisie('Coche la case pour confirmer la mise à jour du serveur.');
+      if (!bedrock.demander()) throw new ErreurSaisie('Une mise à jour est déjà demandée, en cours ou trop récente.');
+      console.log(`Mise à jour du serveur Build demandée par ${ctx.session.utilisateur.identifiant} (${ctx.ip})`);
+    }),
     'POST /admin/ajouter': actionAdmin('ajoute', (f, ctx) => comptes.creer((f.get('identifiant') ?? '').trim(), f.get('mdp') ?? '', f.get('role'), encoreAdmin(ctx))),
     'POST /admin/mot-de-passe': actionAdmin('mdp', (f, ctx) => comptes.changerMotDePasse(autreCompte(f, ctx).id, f.get('mdp') ?? '', encoreAdmin(ctx))),
     'POST /admin/revoquer': actionAdmin('revoque', (f, ctx) => comptes.revoquer(autreCompte(f, ctx).id)),

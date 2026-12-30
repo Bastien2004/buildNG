@@ -44,6 +44,16 @@ n'est ni arrêté, ni modifié. Journal : `archive/maj-auto.log`. Pour arrêter 
 
 Pour mettre la map à jour tout de suite, sans attendre : `bash scripts/maj-map.sh`.
 
+## Bouton « Mettre à jour le serveur »
+
+```bash
+bash scripts/activer-bouton-serveur.sh
+```
+
+Dans Administration, le bouton dépose une demande dans `data/`. Chaque minute, `scripts/maj-serveur.sh` (cron du VPS)
+la lit et lance seulement `/home/debian/update-bedrock-build.sh`. Le portail n'a accès ni au VPS, ni à Docker, ni au
+serveur Minecraft. Journal : `archive/maj-serveur.log`. Pour l'enlever : `bash scripts/activer-bouton-serveur.sh --arreter`.
+
 ## Publier une sauvegarde à la main
 
 ```bash

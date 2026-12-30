@@ -105,7 +105,7 @@ ${script && h`<script src="${actifs['app.js']}" defer></script>`}
         </form>
       </section>`, { session }),
 
-    admin: ({ session, utilisateurs, connexions, telechargements, erreur, message }) => {
+    admin: ({ session, utilisateurs, connexions, telechargements, serveur, erreur, message }) => {
       const STATUTS = { en_cours: 'En cours', termine: 'Terminé', interrompu: 'Incomplet', revoque: 'Coupé (accès retiré)' };
       const moi = session.utilisateur.id;
       const champMdp = h`<label>Mot de passe<input type="password" name="mdp" autocomplete="new-password" required minlength="12" maxlength="128"><small>12 caractères minimum</small></label>
@@ -113,6 +113,13 @@ ${script && h`<script src="${actifs['app.js']}" defer></script>`}
       return page('Administration', h`
       <h1>Administration</h1>
       ${alerte(message, 'info')}${alerte(erreur)}
+      <section id="serveur" ${serveur.suivre && 'data-suivre'}>
+        <h2>Serveur Minecraft Build</h2>
+        <p id="serveur-texte" role="status">${serveur.texte}</p>
+        <form method="post" action="/admin/serveur" class="ligne" ${!serveur.libre && 'hidden'}>${csrf(session)}
+          <label class="coche"><input type="checkbox" name="confirme" value="oui" required>Je sais que les joueurs connectés seront coupés</label>
+          <button class="bouton">Mettre à jour le serveur</button></form>
+      </section>
       <section>
         <h2>Comptes</h2>
         <ul class="comptes">
