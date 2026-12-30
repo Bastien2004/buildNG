@@ -1,18 +1,3 @@
-// Génère un mot de passe et l'affiche, pour que l'administrateur puisse le transmettre.
-for (const bouton of document.querySelectorAll('[data-generer]')) {
-  bouton.addEventListener('click', () => {
-    const lettres = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 56 signes
-    let mdp = '';
-    while (mdp.length < 20) {
-      for (const n of crypto.getRandomValues(new Uint8Array(32))) if (n < 224 && mdp.length < 20) mdp += lettres[n % 56];
-    }
-    const champ = bouton.form.elements.mdp;
-    champ.type = 'text';
-    champ.value = mdp;
-    champ.select();
-  });
-}
-
 // La progression vient du serveur : le fichier est enregistré directement par le
 // navigateur, sans passer par la mémoire de la page (la map peut peser plusieurs Go).
 const suivi = document.querySelector('#suivi');

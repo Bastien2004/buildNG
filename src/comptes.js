@@ -41,14 +41,11 @@ export function creerComptes(db, config) {
     lister: () => tous(`SELECT u.*, (SELECT MAX(le) FROM connexions c WHERE c.utilisateur_id = u.id AND c.reussie = 1) AS derniere
       FROM utilisateurs u ORDER BY u.role, u.identifiant COLLATE NOCASE`),
 
-    // « garde » est rappelée après le calcul du hash, juste avant l'écriture : elle lève une
-    // erreur si l'auteur de l'action a perdu ses droits entre-temps.
-    async creer(identifiant, mdp, role, garde = () => {}) {
+    async creer(identifiant, mdp, role) {
       verifierIdentifiant(identifiant);
       verifierMotDePasse(mdp);
       if (!['admin', 'membre'].includes(role)) throw new ErreurSaisie('Rôle inconnu.');
       const hash = await hacher(mdp);
-      garde();
       try {
         faire('INSERT INTO utilisateurs (identifiant, hash, role, cree_le) VALUES (?, ?, ?, ?)', identifiant, hash, role, Date.now());
       } catch (e) {
@@ -73,10 +70,9 @@ export function creerComptes(db, config) {
     },
 
     // Changer version_acces ferme les sessions et coupe les téléchargements en cours.
-    async changerMotDePasse(id, mdp, garde = () => {}) {
+    async changerMotDePasse(id, mdp) {
       verifierMotDePasse(mdp);
       const hash = await hacher(mdp);
-      garde();
       faire('UPDATE utilisateurs SET hash = ?, version_acces = version_acces + 1 WHERE id = ?', hash, id);
       faire('DELETE FROM sessions WHERE utilisateur_id = ?', id);
     },

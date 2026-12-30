@@ -18,15 +18,17 @@ test('bouton : réservé à l’administrateur, confirmé, une seule demande', a
   await alice.connecter('alice');
   const lire = async () => (await chef.aller('/api/serveur')).json();
   const csrf = await chef.csrf();
-  const cliquer = (champs = { confirme: 'oui' }) => chef.poster('/admin/serveur', { csrf, ...champs });
+  const cliquer = (champs = { confirme: 'oui' }) => chef.poster('/maj-serveur', { csrf, ...champs });
 
   assert.equal((await lire()).statut, 'inactif');
   assert.equal((await cliquer()).status, 422, 'refusé tant que le VPS n’est pas prêt');
   etat({ statut: 'pret', debut: 0, fin: null });
-  assert.equal((await alice.poster('/admin/serveur', { csrf: await alice.csrf(), confirme: 'oui' })).status, 403);
+  assert.equal((await alice.poster('/maj-serveur', { csrf: await alice.csrf(), confirme: 'oui' })).status, 403);
   assert.equal((await alice.aller('/api/serveur')).status, 403);
-  assert.equal((await s.client().poster('/admin/serveur', { confirme: 'oui' })).status, 303);
-  assert.equal((await chef.poster('/admin/serveur', { confirme: 'oui' })).status, 403, 'sans jeton CSRF');
+  assert.doesNotMatch(await (await alice.aller('/telechargement')).text(), /maj-serveur/, 'le bouton ne se montre qu’à l’administrateur');
+  for (const u of ['/', '/telechargement']) assert.match(await (await chef.aller(u)).text(), /action="\/maj-serveur"/);
+  assert.equal((await s.client().poster('/maj-serveur', { confirme: 'oui' })).status, 303);
+  assert.equal((await chef.poster('/maj-serveur', { confirme: 'oui' })).status, 403, 'sans jeton CSRF');
   assert.equal((await cliquer({})).status, 422, 'sans confirmation');
   assert.ok(!fs.existsSync(demande));
   assert.equal((await cliquer()).status, 303);
@@ -43,7 +45,7 @@ test('bouton : réservé à l’administrateur, confirmé, une seule demande', a
   assert.equal((await lire()).libre, false, 'pause de 5 minutes');
   etat({ statut: 'termine', debut: 1, fin: secondes() - 301 });
   assert.equal((await lire()).libre, true);
-  assert.match(await (await chef.aller('/admin')).text(), /Le serveur Build répond/);
+  assert.match(await (await chef.aller('/telechargement')).text(), /Le serveur Build répond/);
   await s.fermer();
 });
 

@@ -52,7 +52,7 @@ export async function demarrer(surcharge = {}, { taille = 700_000 } = {}) {
         },
         poster: (url, champs, headers = {}) => c.aller(url, { method: 'POST', body: new URLSearchParams(champs), headers: { origin: ORIGINE, ...headers } }),
         connecter: (identifiant, mdp = MDP) => c.poster('/connexion', { identifiant, mdp }),
-        async csrf() { return /name="csrf" value="([^"]+)"/.exec(await (await c.aller('/compte')).text())[1]; },
+        async csrf() { return /name="csrf" value="([^"]+)"/.exec(await (await c.aller('/telechargement')).text())[1]; },
       };
       return c;
     },

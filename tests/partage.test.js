@@ -11,7 +11,7 @@ import { ouvrirBase } from '../src/db.js';
 const cli = (s, ...args) => spawnSync(process.execPath, ['src/cli.js', ...args], { encoding: 'utf8', env: { ...process.env, DOSSIER_DONNEES: path.join(s.racine, 'data') } });
 const mdpDe = (r) => /Mot de passe : (\S+)/.exec(r.stdout)[1];
 
-test('compte partagé : télécharge, sans pouvoir changer le mot de passe', async () => {
+test('compte partagé : télécharge, et rien d’autre', async () => {
   const s = await demarrer();
   const r = cli(s, 'partager', 'buildmc');
   assert.equal(r.status, 0, r.stderr);
@@ -21,11 +21,9 @@ test('compte partagé : télécharge, sans pouvoir changer le mot de passe', asy
   await a.connecter('buildmc', mdp);
   await b.connecter('buildmc', mdp);
   const page = await (await a.aller('/telechargement')).text();
-  assert.doesNotMatch(page, /href="\/(compte|admin)"/);
-  assert.equal((await a.aller('/compte')).status, 403);
-  assert.equal((await a.aller('/admin')).status, 403);
+  assert.doesNotMatch(page, /maj-serveur/);
   const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
-  assert.equal((await a.poster('/compte', { csrf, actuel: mdp, mdp: 'nouveau-mot-de-passe', confirmation: 'nouveau-mot-de-passe' })).status, 403);
+  assert.equal((await a.poster('/maj-serveur', { csrf, confirme: 'oui' })).status, 403);
   assert.deepEqual(Buffer.from(await (await a.aller('/telecharger/mcworld')).arrayBuffer()), s.contenu);
   assert.equal((await (await a.aller('/api/progression')).json()).fichier, 'valbuild.mcworld');
   assert.equal(await (await b.aller('/api/progression')).json(), null, 'chacun voit sa progression');

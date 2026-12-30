@@ -50,7 +50,7 @@ Pour mettre la map à jour tout de suite, sans attendre : `bash scripts/maj-map.
 bash scripts/activer-bouton-serveur.sh
 ```
 
-Dans Administration, le bouton dépose une demande dans `data/`. Chaque minute, `scripts/maj-serveur.sh` (cron du VPS)
+Sous le téléchargement, visible seulement avec un compte `admin`, le bouton dépose une demande dans `data/`. Chaque minute, `scripts/maj-serveur.sh` (cron du VPS)
 la lit et lance seulement `/home/debian/update-bedrock-build.sh`. Le portail n'a accès ni au VPS, ni à Docker, ni au
 serveur Minecraft. Journal : `archive/maj-serveur.log`. Pour l'enlever : `bash scripts/activer-bouton-serveur.sh --arreter`.
 
@@ -68,11 +68,10 @@ Méthode sûre, dans la console Bedrock : `save hold`, `save query` jusqu'à « 
 
 ## Comptes
 
-Dans le navigateur : **Administration**. Ajouter, changer un mot de passe, révoquer, réactiver, supprimer.
 La révocation ferme les sessions et coupe les téléchargements en cours en une seconde environ.
 Un fichier déjà téléchargé ne peut pas être repris.
 
-Depuis le VPS (utile aussi si plus aucun administrateur n'a accès) :
+Depuis le VPS (il n'y a pas de page d'administration) :
 
 ```bash
 docker exec -it guideon-build node src/cli.js ajouter NOM          # membre
@@ -83,6 +82,8 @@ docker exec guideon-build node src/cli.js reactiver NOM
 docker exec guideon-build node src/cli.js supprimer NOM
 docker exec guideon-build node src/cli.js lister
 docker exec guideon-build node src/cli.js debloquer                # après trop d'échecs
+docker exec guideon-build node src/cli.js journal                  # derniers téléchargements et connexions
+docker exec guideon-build node src/cli.js partager NOM             # compte commun, téléchargement seulement
 ```
 
 ## Proxy (nginx-proxy-manager)
@@ -100,7 +101,7 @@ Il faut d'abord un enregistrement DNS `A` : `build` vers l'adresse du VPS.
 - Journaux (avec adresses IP) effacés après 90 jours.
 - Débit total limité à 20 Mo/s (`DEBIT_MAX_MO` dans `.env`) pour préserver le serveur Minecraft.
 
-Si la page Administration montre la même adresse IP privée pour tout le monde, le proxy ne reçoit pas
+Si `node src/cli.js journal` montre la même adresse IP privée pour tout le monde, le proxy ne reçoit pas
 les vraies adresses : les limites par adresse deviennent communes à tous les visiteurs.
 
 ## Développement

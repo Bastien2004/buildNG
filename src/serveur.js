@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lireConfig } from './config.js';
 import { ouvrirBase } from './db.js';
-import { creerComptes, ErreurSaisie } from './comptes.js';
+import { creerComptes } from './comptes.js';
 import { creerTelechargements } from './telechargement.js';
 import { archiveActuelle } from './archive.js';
 import { creerBedrock } from './bedrock.js';
@@ -25,14 +25,6 @@ for (const nom of ['app.js', 'style.css']) {
   statiques.set(`/public/${nom}`, { contenu, type: TYPES[path.extname(nom)] });
   actifs[nom] = `/public/${nom}?v=${v}`;
 }
-
-const MESSAGES = {
-  serveur: 'La mise à jour du serveur Build est demandée.',
-  ajoute: 'Le compte est ajouté.', mdp: 'Le mot de passe est changé. Les sessions de ce compte sont fermées.',
-  revoque: 'L’accès est révoqué. Les sessions et téléchargements de ce compte sont coupés.',
-  reactive: 'L’accès est réactivé.', supprime: 'Le compte est supprimé.',
-  'mdp-change': 'Ton mot de passe est changé. Connecte-toi avec le nouveau.',
-};
 
 class ErreurHttp extends Error {
   constructor(statut, titre, texte) { super(titre); Object.assign(this, { statut, titre, texte }); }
@@ -103,37 +95,11 @@ export function creerServeur(config = lireConfig()) {
   const rediriger = (res, vers) => res.writeHead(303, { Location: vers }).end();
 
   const exigerSession = (ctx) => { if (!ctx.session) throw new ErreurHttp(401); };
-  const exigerPersonnel = (ctx) => {
-    exigerSession(ctx);
-    if (ctx.session.utilisateur.partage) throw new ErreurHttp(403, 'Compte partagé', 'Ce compte sert à tout le monde : son mot de passe ne se change pas ici.');
-  };
-  const exigerAdmin = (ctx) => {
-    exigerSession(ctx);
-    if (ctx.session.utilisateur.role !== 'admin') throw new ErreurHttp(403, 'Accès réservé', 'Cette page est réservée aux administrateurs.');
-  };
-  const pageAdmin = (ctx, extra = {}, statut = 200) => envoyerHtml(ctx.req, ctx.res, vues.admin({
-    session: ctx.session, utilisateurs: comptes.lister(), connexions: comptes.dernieresConnexions(),
-    telechargements: comptes.derniersTelechargements(), serveur: bedrock.etat(), message: MESSAGES[ctx.url.searchParams.get('ok')], ...extra,
-  }), statut);
-  const actionAdmin = (ok, action) => async (ctx) => {
-    exigerAdmin(ctx);
-    try {
-      await action(ctx.form, ctx);
-      rediriger(ctx.res, `/admin?ok=${ok}`);
-    } catch (e) {
-      if (!(e instanceof ErreurSaisie)) throw e;
-      pageAdmin(ctx, { erreur: e.message }, 422);
-    }
-  };
-  // À rappeler juste avant d'écrire, après toute attente.
-  const encoreAdmin = (ctx) => () => {
-    if (comptes.lireSession(ctx.jeton)?.utilisateur.role !== 'admin') throw new ErreurHttp(401);
-  };
-  const autreCompte = (form, ctx) => {
-    const u = comptes.parId(Number(form.get('id')) || 0);
-    if (!u) throw new ErreurSaisie('Ce compte n’existe plus.');
-    if (u.id === ctx.session.utilisateur.id) throw new ErreurSaisie('Tu ne peux pas faire cette action sur ton propre compte.');
-    return u;
+  const estAdmin = (ctx) => ctx.session?.utilisateur.role === 'admin';
+  const pageTelechargement = async (ctx, extra = {}, statut = 200) => {
+    const archive = await archiveActuelle(config.dossierArchive);
+    const serveur = estAdmin(ctx) ? bedrock.etat() : null;
+    envoyerHtml(ctx.req, ctx.res, vues.telechargement({ session: ctx.session, archive, serveur, ...extra }), statut);
   };
   const telecharger = (id) => async (ctx) => {
     exigerSession(ctx);
@@ -148,9 +114,10 @@ export function creerServeur(config = lireConfig()) {
 
   const routes = {
     'GET /sante': async ({ res }) => { db.prepare('SELECT 1').get(); res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); },
-    'GET /': async (ctx) => envoyerHtml(ctx.req, ctx.res, vues.accueil({ session: ctx.session, archive: await archiveActuelle(config.dossierArchive) })),
+    'GET /': async (ctx) => (ctx.session ? pageTelechargement(ctx)
+      : envoyerHtml(ctx.req, ctx.res, vues.accueil({ archive: await archiveActuelle(config.dossierArchive) }))),
     'GET /connexion': async (ctx) => (ctx.session ? rediriger(ctx.res, '/telechargement')
-      : envoyerHtml(ctx.req, ctx.res, vues.connexion({ message: MESSAGES[ctx.url.searchParams.get('ok')] }))),
+      : envoyerHtml(ctx.req, ctx.res, vues.connexion({}))),
     'POST /connexion': async (ctx) => {
       const identifiant = (ctx.form.get('identifiant') ?? '').trim();
       const r = await comptes.connecter(identifiant, ctx.form.get('mdp') ?? '', ctx.ip);
@@ -170,52 +137,25 @@ export function creerServeur(config = lireConfig()) {
       poserCookie(ctx.res, '', 0);
       rediriger(ctx.res, '/');
     },
-    'GET /telechargement': async (ctx) => {
-      exigerSession(ctx);
-      envoyerHtml(ctx.req, ctx.res, vues.telechargement({ session: ctx.session, archive: await archiveActuelle(config.dossierArchive) }));
-    },
+    'GET /telechargement': async (ctx) => { exigerSession(ctx); await pageTelechargement(ctx); },
     'GET /telecharger/zip': telecharger('zip'),
     'GET /telecharger/mcworld': telecharger('mcworld'),
     'GET /api/progression': async (ctx) => {
       const corps = ctx.session ? JSON.stringify(telechargements.progression(ctx.session.utilisateur, ctx.ip)) : '{"erreur":"session"}';
       ctx.res.writeHead(ctx.session ? 200 : 401, { 'Content-Type': 'application/json' }).end(corps);
     },
-    'GET /compte': async (ctx) => { exigerPersonnel(ctx); envoyerHtml(ctx.req, ctx.res, vues.compte({ session: ctx.session })); },
-    'POST /compte': async (ctx) => {
-      exigerPersonnel(ctx);
-      const { utilisateur } = ctx.session;
-      const mdp = ctx.form.get('mdp') ?? '';
-      try {
-        if (mdp !== ctx.form.get('confirmation')) throw new ErreurSaisie('Les deux nouveaux mots de passe sont différents.');
-        // Passe par la même limite d'essais que la connexion.
-        const r = await comptes.connecter(utilisateur.identifiant, ctx.form.get('actuel') ?? '', ctx.ip);
-        if (r.refus) throw new ErreurSaisie(r.refus === 'bloque' ? 'Trop de tentatives. Réessaie dans 15 minutes.' : 'Le mot de passe actuel est incorrect.');
-        await comptes.changerMotDePasse(utilisateur.id, mdp, () => { if (!comptes.lireSession(ctx.jeton)) throw new ErreurHttp(401); });
-      } catch (e) {
-        if (!(e instanceof ErreurSaisie)) throw e;
-        return envoyerHtml(ctx.req, ctx.res, vues.compte({ session: ctx.session, erreur: e.message }), 422);
-      }
-      poserCookie(ctx.res, '', 0);
-      rediriger(ctx.res, '/connexion?ok=mdp-change');
-    },
-    'GET /admin': async (ctx) => { exigerAdmin(ctx); pageAdmin(ctx); },
     'GET /api/serveur': async (ctx) => {
-      const admin = ctx.session?.utilisateur.role === 'admin';
+      const admin = estAdmin(ctx);
       ctx.res.writeHead(admin ? 200 : 403, { 'Content-Type': 'application/json' }).end(admin ? JSON.stringify(bedrock.etat()) : '{}');
     },
-    'POST /admin/serveur': actionAdmin('serveur', (f, ctx) => {
-      if (f.get('confirme') !== 'oui') throw new ErreurSaisie('Coche la case pour confirmer la mise à jour du serveur.');
-      if (!bedrock.demander()) throw new ErreurSaisie('Une mise à jour est déjà demandée, en cours ou trop récente.');
+    'POST /maj-serveur': async (ctx) => {
+      exigerSession(ctx);
+      if (!estAdmin(ctx)) throw new ErreurHttp(403, 'Accès réservé', 'Ce compte ne peut pas mettre à jour le serveur.');
+      if (ctx.form.get('confirme') !== 'oui') return pageTelechargement(ctx, { erreur: 'Coche la case pour confirmer la mise à jour du serveur.' }, 422);
+      if (!bedrock.demander()) return pageTelechargement(ctx, { erreur: 'Une mise à jour est déjà demandée, en cours ou trop récente.' }, 422);
       console.log(`Mise à jour du serveur Build demandée par ${ctx.session.utilisateur.identifiant} (${ctx.ip})`);
-    }),
-    'POST /admin/ajouter': actionAdmin('ajoute', (f, ctx) => comptes.creer((f.get('identifiant') ?? '').trim(), f.get('mdp') ?? '', f.get('role'), encoreAdmin(ctx))),
-    'POST /admin/mot-de-passe': actionAdmin('mdp', (f, ctx) => comptes.changerMotDePasse(autreCompte(f, ctx).id, f.get('mdp') ?? '', encoreAdmin(ctx))),
-    'POST /admin/revoquer': actionAdmin('revoque', (f, ctx) => comptes.revoquer(autreCompte(f, ctx).id)),
-    'POST /admin/reactiver': actionAdmin('reactive', (f, ctx) => comptes.reactiver(autreCompte(f, ctx).id)),
-    'POST /admin/supprimer': actionAdmin('supprime', (f, ctx) => {
-      if (f.get('confirme') !== 'oui') throw new ErreurSaisie('Coche la case pour confirmer la suppression.');
-      comptes.supprimer(autreCompte(f, ctx).id);
-    }),
+      rediriger(ctx.res, '/telechargement');
+    },
   };
 
   const serveur = http.createServer(async (req, res) => {

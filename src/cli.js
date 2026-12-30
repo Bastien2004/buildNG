@@ -12,6 +12,7 @@ const AIDE = `Commandes :
   revoquer <identifiant>            coupe l'accès immédiatement
   reactiver <identifiant>
   supprimer <identifiant>
+  journal                           derniers téléchargements et dernières connexions
   debloquer                         lève les blocages dus aux échecs de connexion`;
 
 // Le mot de passe est demandé sans s'afficher, jamais passé en argument (il resterait dans l'historique).
@@ -51,6 +52,12 @@ try {
     case 'revoquer': comptes.revoquer(compte().id); console.log('Accès révoqué.'); break;
     case 'reactiver': comptes.reactiver(compte().id); console.log('Accès réactivé.'); break;
     case 'supprimer': comptes.supprimer(compte().id); console.log('Compte supprimé.'); break;
+    case 'journal': {
+      const date = (t) => new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+      for (const t of comptes.derniersTelechargements().slice(0, 30)) console.log(`${date(t.le)}  téléchargement  ${t.identifiant}  ${t.ip}  ${t.fichier}  ${t.statut}`);
+      for (const c of comptes.dernieresConnexions().slice(0, 30)) console.log(`${date(c.le)}  connexion  ${c.identifiant}  ${c.ip}  ${c.reussie ? 'réussie' : 'refusée'}`);
+      break;
+    }
     case 'debloquer': comptes.debloquer(); console.log('Blocages levés.'); break;
     default: console.log(AIDE); process.exitCode = commande ? 1 : 0;
   }

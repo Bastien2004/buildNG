@@ -15,7 +15,7 @@ test('visiteur : accueil public, tout le reste protégé', async () => {
   assert.match(html, /<h1>Télécharger la map<\/h1>/);
   assert.match(html, /1\.21\.130\.3/);
   assert.match(accueil.headers.get('content-security-policy'), /default-src 'none'/);
-  for (const u of ['/telechargement', '/telecharger/zip', '/telecharger/mcworld', '/admin', '/compte']) {
+  for (const u of ['/telechargement', '/telecharger/zip', '/telecharger/mcworld']) {
     const r = await c.aller(u);
     assert.equal(r.status, 303, u);
     assert.equal(r.headers.get('location'), '/connexion');
@@ -38,7 +38,7 @@ test('connexion, cookie, déconnexion', async () => {
   assert.equal(r.status, 303);
   assert.match(r.headers.get('set-cookie'), /^__Host-.*Secure; HttpOnly; SameSite=Lax/);
   assert.equal((await c.aller('/telechargement')).status, 200);
-  assert.equal((await c.aller('/admin')).status, 403);
+  for (const u of ['/admin', '/compte']) assert.equal((await c.aller(u)).status, 404, 'pages retirées');
   const ancien = c.cookie;
   assert.ok(!fs.readFileSync(path.join(s.racine, 'data', 'portail.sqlite-wal')).includes(ancien.split('=')[1]), 'jeton en clair dans la base');
   assert.equal((await c.poster('/deconnexion', { csrf: await c.csrf() })).status, 303);
@@ -84,9 +84,8 @@ test('requêtes venues d’ailleurs refusées (CSRF)', async () => {
   assert.equal((await c.poster('/connexion', { identifiant: 'chef', mdp: MDP }, { origin: 'https://pirate.example' })).status, 403);
   assert.equal((await c.poster('/connexion', { identifiant: 'chef', mdp: MDP }, { origin: 'null' })).status, 403);
   await c.connecter('chef');
-  assert.equal((await c.poster('/admin/ajouter', { identifiant: 'bob', mdp: MDP, role: 'admin' })).status, 403);
-  assert.equal((await c.poster('/admin/ajouter', { identifiant: 'bob', mdp: MDP, role: 'admin', csrf: 'faux' })).status, 403);
-  assert.equal(s.comptes.parIdentifiant('bob'), undefined);
+  assert.equal((await c.poster('/maj-serveur', { confirme: 'oui' })).status, 403);
+  assert.equal((await c.poster('/maj-serveur', { confirme: 'oui', csrf: 'faux' })).status, 403);
   assert.equal((await c.aller('/connexion', { method: 'POST', headers: { origin: ORIGINE, 'content-type': 'application/x-www-form-urlencoded' }, body: 'a'.repeat(9000) })).status, 413);
   await s.fermer();
 });
@@ -103,62 +102,37 @@ test('sessions : durée d’inactivité et durée maximale', async () => {
   await s.fermer();
 });
 
-test('changer son mot de passe ferme toutes ses sessions', async () => {
+test('changer un mot de passe ferme toutes les sessions du compte', async () => {
   const s = await demarrer();
   const [a, b] = [s.client(), s.client()];
   await a.connecter('alice'); await b.connecter('alice');
-  const csrf = await a.csrf();
+  const { id } = s.comptes.parIdentifiant('alice');
   const nouveau = 'un-tout-nouveau-secret';
-  assert.equal((await a.poster('/compte', { csrf, actuel: 'faux-faux-faux', mdp: nouveau, confirmation: nouveau })).status, 422);
-  assert.equal((await a.poster('/compte', { csrf, actuel: MDP, mdp: nouveau, confirmation: 'autre' })).status, 422);
-  assert.equal((await a.poster('/compte', { csrf, actuel: MDP, mdp: 'court', confirmation: 'court' })).status, 422);
-  assert.equal((await a.poster('/compte', { csrf, actuel: MDP, mdp: nouveau, confirmation: nouveau })).status, 303);
-  assert.equal((await b.aller('/telechargement')).status, 303);
+  await assert.rejects(s.comptes.changerMotDePasse(id, 'court'), /12/);
+  assert.equal((await a.aller('/telechargement')).status, 200);
+  await s.comptes.changerMotDePasse(id, nouveau);
+  for (const c of [a, b]) assert.equal((await c.aller('/telechargement')).status, 303);
   assert.equal((await a.connecter('alice')).status, 401);
   assert.equal((await a.connecter('alice', nouveau)).status, 303);
   await s.fermer();
 });
 
-test('administration complète', async () => {
+test('gestion des comptes : effet immédiat sur les sessions', async () => {
   const s = await demarrer();
-  const chef = s.client(), bob = s.client('203.0.113.77'), alice = s.client('203.0.113.78');
-  await chef.connecter('chef'); await alice.connecter('alice');
-  const csrf = await chef.csrf();
-  const agir = (action, champs) => chef.poster(`/admin/${action}`, { csrf, ...champs });
-
-  assert.equal((await agir('ajouter', { identifiant: 'bob', mdp: MDP, role: 'membre' })).headers.get('location'), '/admin?ok=ajoute');
-  assert.equal((await agir('ajouter', { identifiant: 'BOB', mdp: MDP, role: 'membre' })).status, 422);
-  assert.equal((await agir('ajouter', { identifiant: '<script>', mdp: MDP, role: 'membre' })).status, 422);
-  assert.equal((await agir('ajouter', { identifiant: 'eve', mdp: 'court', role: 'membre' })).status, 422);
-  assert.equal((await agir('ajouter', { identifiant: 'eve', mdp: MDP, role: 'dieu' })).status, 422);
-  const id = s.comptes.parIdentifiant('bob').id;
-
+  const bob = s.client('203.0.113.77');
+  await s.comptes.creer('bob', MDP, 'membre');
+  for (const [nom, mdp, role] of [['BOB', MDP, 'membre'], ['<script>', MDP, 'membre'], ['eve', 'court', 'membre'], ['eve', MDP, 'dieu']]) await assert.rejects(s.comptes.creer(nom, mdp, role));
+  const { id } = s.comptes.parIdentifiant('bob');
   await bob.connecter('bob');
   assert.equal((await bob.aller('/telechargement')).status, 200);
-  await agir('revoquer', { id });
+  s.comptes.revoquer(id);
   assert.equal((await bob.aller('/telecharger/zip')).status, 303, 'session coupée tout de suite');
   assert.equal((await bob.connecter('bob')).status, 401);
-  await agir('reactiver', { id });
+  s.comptes.reactiver(id);
   assert.equal((await bob.connecter('bob')).status, 303);
-  await agir('mot-de-passe', { id, mdp: 'encore-un-autre-secret' });
+  s.comptes.supprimer(id);
   assert.equal((await bob.aller('/telechargement')).status, 303);
-  assert.equal((await bob.connecter('bob', 'encore-un-autre-secret')).status, 303);
-  assert.equal((await agir('supprimer', { id })).status, 422, 'confirmation exigée');
-  await agir('supprimer', { id, confirme: 'oui' });
-  assert.equal((await bob.aller('/telechargement')).status, 303);
-  assert.equal((await bob.connecter('bob', 'encore-un-autre-secret')).status, 401);
-
-  const moi = s.comptes.parIdentifiant('chef').id;
-  assert.equal((await agir('revoquer', { id: moi })).status, 422);
-  assert.equal((await agir('supprimer', { id: moi, confirme: 'oui' })).status, 422);
-
-  const csrfAlice = await alice.csrf();
-  assert.equal((await alice.poster('/admin/revoquer', { csrf: csrfAlice, id: moi })).status, 403, 'un membre n’administre pas');
-
-  await alice.aller('/telecharger/zip').then((r) => r.arrayBuffer());
-  const html = await (await chef.aller('/admin')).text();
-  assert.match(html, /<td>alice<\/td><td>valbuild-backup\.zip<\/td>.*?Terminé.*?203\.0\.113\.78/s);
-  assert.match(html, /Refusée/);
+  assert.equal((await bob.connecter('bob')).status, 401);
   await s.fermer();
 });
 
@@ -175,10 +149,12 @@ test('ligne de commande : créer, révoquer, refuser', async () => {
   assert.equal(cli(['ajouter', 'zoe', 'admin'], `${MDP}\n`).status, 0);
   const z = s.client();
   await z.connecter('zoe');
-  assert.equal((await z.aller('/admin')).status, 200);
+  assert.equal((await z.aller('/telechargement')).status, 200);
   assert.equal(cli(['revoquer', 'zoe']).status, 0);
-  assert.equal((await z.aller('/admin')).status, 303, 'effet immédiat sur le serveur en marche');
+  assert.equal((await z.aller('/telechargement')).status, 303, 'effet immédiat sur le serveur en marche');
   assert.equal(cli(['revoquer', 'personne']).status, 1);
+  await z.connecter('zoe');
+  assert.match(cli(['journal']).stdout, /connexion  zoe  203\.0\.113\.5  refusée/);
   assert.match(cli(['lister']).stdout, /zoe\s+admin\s+révoqué/);
   await s.fermer();
 });

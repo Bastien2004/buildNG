@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Active le bouton « Mettre à jour le serveur » de la page Administration.
+# Active le bouton « Mettre à jour le serveur » de la page de téléchargement (compte admin).
 # Ne lance aucune mise à jour. Pour l'enlever : bash scripts/activer-bouton-serveur.sh --arreter
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -37,4 +37,4 @@ rm -f data/maj-serveur.demande
 [ -f archive/serveur-build.json ] || (umask 027; echo '{"statut":"pret","debut":0,"fin":null}' > archive/serveur-build.json)
 LIGNE="* * * * * cd $ICI && /usr/bin/env bash scripts/maj-serveur.sh > archive/maj-serveur-cron.log 2>&1 $MARQUE"
 { [ -z "$AUTRES" ] || printf '%s\n' "$AUTRES"; printf '%s\n' "$LIGNE"; } | crontab -
-echo "Bouton activé : il est dans la page Administration du site."
+echo "Bouton activé : il est sous le téléchargement, avec un compte admin."

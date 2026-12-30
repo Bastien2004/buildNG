@@ -2,28 +2,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { demarrer, attendre, MDP, ORIGINE } from './aide.js';
+import path from 'node:path';
+import fs from 'node:fs';
+import { demarrer, attendre, ORIGINE } from './aide.js';
 
-test('un administrateur révoqué ne termine pas ses actions en cours', async () => {
+test('un administrateur révoqué pendant l’envoi ne lance pas la mise à jour', async () => {
   const s = await demarrer();
-  await s.comptes.creer('pirate', MDP, 'admin');
+  fs.writeFileSync(path.join(s.dossierArchive, 'serveur-build.json'), '{"statut":"pret","debut":0,"fin":null}');
   const c = s.client();
-  await c.connecter('pirate');
-  const csrf = await c.csrf();
-  const envois = Array.from({ length: 6 }, (_, i) => c.poster('/admin/ajouter', { csrf, identifiant: `cheval${i}`, mdp: MDP, role: 'admin' }));
-  // Et un envoi dont le corps n'arrive qu'après la révocation.
-  const corps = new URLSearchParams({ csrf, identifiant: 'lent', mdp: MDP, role: 'admin' }).toString();
+  await c.connecter('chef');
+  const corps = new URLSearchParams({ csrf: await c.csrf(), confirme: 'oui' }).toString();
   const lent = new Promise((ok) => {
-    const req = http.request(`${s.base}/admin/ajouter`, { method: 'POST', headers: { cookie: c.cookie, origin: ORIGINE, 'content-type': 'application/x-www-form-urlencoded', 'content-length': corps.length } }, (r) => { r.resume(); ok(r.statusCode); });
+    const req = http.request(`${s.base}/maj-serveur`, { method: 'POST', headers: { cookie: c.cookie, origin: ORIGINE, 'content-type': 'application/x-www-form-urlencoded', 'content-length': corps.length } }, (r) => { r.resume(); ok(r.statusCode); });
     req.write(corps.slice(0, 10));
     setTimeout(() => req.end(corps.slice(10)), 400);
   });
-  await attendre(60);
-  const avant = s.comptes.lister().length;
-  s.comptes.revoquer(s.comptes.parIdentifiant('pirate').id);
-  await Promise.all([...envois, lent]);
-  assert.equal(s.comptes.lister().length, avant);
-  assert.equal(s.comptes.parIdentifiant('lent'), undefined);
+  await attendre(100);
+  s.comptes.revoquer(s.comptes.parIdentifiant('chef').id);
+  assert.equal(await lent, 303);
+  assert.ok(!fs.existsSync(path.join(s.racine, 'data/maj-serveur.demande')));
   await s.fermer();
 });
 
