@@ -13,12 +13,12 @@ import { creerVues } from './vues.js';
 
 const COOKIE = '__Host-guideon_build';
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
-const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 // Seuls ces fichiers sont servis : l'adresse demandée n'est jamais transformée en chemin de disque.
 const statiques = new Map();
 const actifs = {};
-for (const nom of ['logo.webp', 'favicon.png', 'jersey-15.woff2', 'app.js', 'style.css']) {
+for (const nom of ['app.js', 'style.css']) {
   const contenu = fs.readFileSync(path.join(PUBLIC, nom));
   const v = crypto.createHash('sha256').update(contenu).digest('hex').slice(0, 10);
   statiques.set(`/public/${nom}`, { contenu, type: TYPES[path.extname(nom)] });

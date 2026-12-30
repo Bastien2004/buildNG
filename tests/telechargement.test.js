@@ -24,8 +24,8 @@ test('fichier complet, identique, avec taille et nom', async () => {
 test('le .mcworld est le téléchargement principal', async () => {
   const s = await demarrer();
   const html = await (await (await connecte(s)).aller('/telechargement')).text();
-  assert.match(html, /class="bouton " href="\/telecharger\/mcworld"[^>]*>Télécharger la map</);
-  assert.match(html, /class="bouton second" href="\/telecharger\/zip"/);
+  assert.match(html, /class="bouton" href="\/telecharger\/mcworld"[^>]*>Télécharger la map</);
+  assert.match(html, /href="\/telecharger\/zip"[^>]*>Télécharger en ZIP</);
   await s.fermer();
 });
 
@@ -89,7 +89,7 @@ test('nouvelle archive prise en compte sans redémarrage, et absence d’archive
   const s = await demarrer({}, { taille: 0 });
   const c = await connecte(s);
   assert.equal((await c.aller('/telecharger/zip')).status, 404);
-  assert.match(await (await c.aller('/telechargement')).text(), /Aucune archive/);
+  assert.match(await (await c.aller('/telechargement')).text(), /La map n’est pas disponible/);
   publier(s.dossierArchive, 1000);
   assert.equal((await octets(await c.aller('/telecharger/zip'))).length, 1000);
   const v2 = publier(s.dossierArchive, 3000, '20261230-120000');

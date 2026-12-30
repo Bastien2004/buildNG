@@ -17,8 +17,7 @@ for (const bouton of document.querySelectorAll('[data-generer]')) {
 // navigateur, sans passer par la mémoire de la page (la map peut peser plusieurs Go).
 const suivi = document.querySelector('#suivi');
 if (suivi) {
-  const blocs = [...suivi.querySelectorAll('.mur i')];
-  const mur = suivi.querySelector('.mur');
+  const barre = suivi.querySelector('progress');
   const titre = suivi.querySelector('#suivi-titre');
   const texte = suivi.querySelector('#suivi-texte');
   const format = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
@@ -40,8 +39,7 @@ if (suivi) {
     const apparait = suivi.hidden;
     suivi.hidden = false;
     titre.textContent = TITRES[t.statut];
-    blocs.forEach((b, i) => b.classList.toggle('pose', i < p));
-    mur.setAttribute('aria-valuenow', p);
+    barre.value = p;
     const etat = `${p} % : ${taille(t.envoyes)} sur ${taille(t.total)}`;
     texte.textContent = t.statut === 'termine' ? `${etat}. Ton navigateur termine l’enregistrement.`
       : t.statut === 'interrompu' ? `${etat}. Reprends-le depuis la liste des téléchargements de ton navigateur, ou relance-le ici.` : etat;

@@ -12,7 +12,7 @@ test('visiteur : accueil public, tout le reste protégé', async () => {
   const accueil = await c.aller('/');
   const html = await accueil.text();
   assert.equal(accueil.status, 200);
-  assert.match(html, /GuideON Build – Téléchargement de la map/);
+  assert.match(html, /<h1>Télécharger la map<\/h1>/);
   assert.match(html, /1\.21\.130\.3/);
   assert.match(accueil.headers.get('content-security-policy'), /default-src 'none'/);
   for (const u of ['/telechargement', '/telecharger/zip', '/telecharger/mcworld', '/admin', '/compte']) {
