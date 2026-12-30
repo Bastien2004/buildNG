@@ -121,6 +121,20 @@ class Publier(unittest.TestCase):
         self.assertEqual(self.executer().returncode, 0)
         self.assertNotEqual(self.infos()[0]["dossier"], i["dossier"])
 
+    def test_nom_de_fichier_pas_en_utf8(self):
+        self.creer_monde()
+        d = self.src / "behavior_packs/OnePieceWG"
+        d.mkdir(parents=True)
+        (d / "Miss+\udcc1es.json").write_bytes(b"{}")  # octet C1 seul, comme sur le VPS
+        (d / "Missões.json").write_bytes(b"[]")
+        r = self.executer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for f, p in (("valbuild.mcworld", ""), ("valbuild-backup.zip", "valbuild/")):
+            with zipfile.ZipFile(self.infos()[1] / f) as z:
+                self.assertEqual(z.read(p + "behavior_packs/OnePieceWG/Miss+┴es.json"), b"{}")
+                self.assertEqual(z.read(p + "behavior_packs/OnePieceWG/Missões.json"), b"[]")
+        self.assertIn("pas changé", self.executer().stdout)
+
     def test_ecritures_pendant_la_copie(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import publier

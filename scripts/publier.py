@@ -71,6 +71,18 @@ def stable(avant, apres):
     return True
 
 
+def nom_zip(nom):
+    """Certains packs ont des noms de fichiers qui ne sont pas en UTF-8, refusés par zipfile.
+
+    On les lit en CP437, comme le fait tout lecteur de ZIP avec une archive de la commande zip.
+    """
+    octets = nom.encode("utf8", "surrogateescape")
+    try:
+        return octets.decode("utf8")
+    except UnicodeDecodeError:
+        return octets.decode("cp437")
+
+
 def copier_monde(dossier, cible, pause=3):
     """Photo du monde dans un ZIP, serveur allumé. Recommence si le serveur écrit au même moment."""
     for essai in range(ESSAIS):
@@ -81,7 +93,7 @@ def copier_monde(dossier, cible, pause=3):
             with zipfile.ZipFile(cible, "w", zipfile.ZIP_DEFLATED, compresslevel=1, strict_timestamps=False) as z:
                 for nom, (taille, _) in sorted(avant.items()):
                     with open(dossier / nom, "rb") as f:
-                        z.writestr(f"{dossier.name}/{nom}", f.read(taille))
+                        z.writestr(nom_zip(f"{dossier.name}/{nom}"), f.read(taille))
             if stable(avant, etat_du_monde(dossier)):
                 return empreinte(avant)
         except FileNotFoundError:
