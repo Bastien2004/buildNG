@@ -33,7 +33,16 @@ bash /home/debian/update-guideon-build.sh
 
 `data/`, `archive/` et `.env` ne sont pas dans Git : les comptes et la map sont conservés.
 
-## Publier une nouvelle sauvegarde
+## Map toujours à jour
+
+```bash
+bash scripts/activer-maj-auto.sh
+```
+
+Toutes les 30 minutes, la map du serveur Build est lue et publiée si elle a changé. Le serveur Minecraft
+n'est ni arrêté, ni modifié. Journal : `archive/maj-auto.log`. Pour arrêter : `bash scripts/activer-maj-auto.sh --arreter`.
+
+## Publier une sauvegarde à la main
 
 ```bash
 python3 scripts/publier.py /home/debian/valbuild-backup.zip

@@ -1,4 +1,4 @@
-import io, json, struct, subprocess, sys, tempfile, unittest, zipfile
+import json, struct, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "publier.py"
@@ -98,6 +98,57 @@ class Publier(unittest.TestCase):
         self.lancer(monde("v/"))
         self.assertEqual(sorted(x.name for x in (self.d / "archive").iterdir() if x.is_dir())[0], "20200102-000000")
         self.assertTrue((self.d / "archive/notes").exists())
+
+
+    def creer_monde(self):
+        self.src = self.d / "worlds" / "valbuild"
+        for n, c in monde("").items():
+            (self.src / n).parent.mkdir(parents=True, exist_ok=True)
+            (self.src / n).write_bytes(c)
+        (self.src / "db/LOCK").write_bytes(b"")
+        (self.src / "db/000006.log").write_bytes(b"journal")
+
+    def test_monde_vivant(self):
+        self.creer_monde()
+        r = self.executer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        i, d = self.infos()
+        with zipfile.ZipFile(d / "valbuild.mcworld") as z:
+            self.assertEqual({n: z.read(n) for n in z.namelist()}, {**monde(""), "db/000006.log": b"journal"})
+        self.assertIn("pas changé", self.executer().stdout)
+        self.assertEqual(self.infos()[0], i)
+        (self.src / "db/000007.ldb").write_bytes(b"nouveau")
+        self.assertEqual(self.executer().returncode, 0)
+        self.assertNotEqual(self.infos()[0]["dossier"], i["dossier"])
+
+    def test_ecritures_pendant_la_copie(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import publier
+        self.creer_monde()
+        vrai, appels = publier.etat_du_monde, []
+
+        def espion(dossier):
+            etat = vrai(dossier)
+            appels.append(1)
+            if len(appels) == 1:  # compactage juste après le premier relevé
+                (dossier / "db/000005.ldb").unlink()
+                (dossier / "db/000008.ldb").write_bytes(b"fusion")
+                (dossier / "db/MANIFEST-000004").write_bytes(b"mm")
+            if len(appels) == 2:  # simple ajout au journal
+                with open(dossier / "db/000006.log", "ab") as f:
+                    f.write(b" suite")
+            return etat
+
+        publier.etat_du_monde = espion
+        try:
+            publier.copier_monde(self.src, self.d / "c.zip", pause=0)
+        finally:
+            publier.etat_du_monde = vrai
+        with zipfile.ZipFile(self.d / "c.zip") as z:
+            self.assertEqual(z.read("valbuild/db/MANIFEST-000004"), b"mm")
+            self.assertIn("valbuild/db/000008.ldb", z.namelist())
+            self.assertNotIn("valbuild/db/000005.ldb", z.namelist())
+            self.assertEqual(z.read("valbuild/db/000006.log"), b"journal")
 
 
 if __name__ == "__main__":

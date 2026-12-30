@@ -3,11 +3,14 @@
 
     python3 scripts/publier.py /home/debian/valbuild-backup.zip
 
-La source peut être un .zip ou un .mcworld (c'est le même format).
+La source peut être un .zip, un .mcworld (c'est le même format), ou directement le
+dossier du monde, serveur allumé :
+
+    python3 scripts/publier.py /home/debian/bedrock-server/worlds/valbuild
 
 La sauvegarde d'origine est seulement lue. Le script la contrôle, la copie dans
 archive/<date>/, fabrique un .mcworld, puis bascule le portail d'un seul coup.
-Il ne touche ni au serveur Minecraft, ni au dossier worlds.
+Il ne fait que lire : ni le serveur Minecraft, ni le dossier worlds ne sont modifiés.
 """
 import argparse
 import hashlib
@@ -26,10 +29,78 @@ from pathlib import Path
 NOM_ZIP = "valbuild-backup.zip"
 NOM_MCWORLD = "valbuild.mcworld"
 VERSIONS_GARDEES = 2
+ESSAIS = 10
 
 
 def stop(message):
     sys.exit(f"ERREUR : {message}\nRien n'a changé sur le portail.")
+
+
+def etat_du_monde(dossier):
+    """{chemin relatif: (taille, date)} de tous les fichiers du monde."""
+    etat = {}
+    for racine, _, fichiers in os.walk(dossier):
+        for nom in fichiers:
+            c = Path(racine) / nom
+            if c.is_symlink() or nom == "LOCK":
+                continue
+            s = c.stat()
+            etat[c.relative_to(dossier).as_posix()] = (s.st_size, s.st_mtime_ns)
+    return etat
+
+
+def empreinte(etat):
+    return hashlib.sha256(json.dumps(sorted(etat.items())).encode()).hexdigest()
+
+
+def stable(avant, apres):
+    """Vrai si rien n'a bougé pendant la copie, à part un journal db/*.log qui s'allonge.
+
+    Les .ldb de LevelDB ne sont jamais modifiés après écriture et tout changement de leur
+    liste passe par MANIFEST. Si MANIFEST n'a pas bougé, la copie équivaut à l'état du
+    monde après une coupure de courant, que Minecraft sait rouvrir.
+    """
+    if avant.keys() != apres.keys():
+        return False
+    for nom, vu in avant.items():
+        if nom.startswith("db/") and nom.endswith(".log"):
+            if apres[nom][0] < vu[0]:
+                return False
+        elif apres[nom] != vu:
+            return False
+    return True
+
+
+def copier_monde(dossier, cible, pause=3):
+    """Photo du monde dans un ZIP, serveur allumé. Recommence si le serveur écrit au même moment."""
+    for essai in range(ESSAIS):
+        if essai:
+            time.sleep(pause)
+        try:
+            avant = etat_du_monde(dossier)
+            with zipfile.ZipFile(cible, "w", zipfile.ZIP_DEFLATED, compresslevel=1, strict_timestamps=False) as z:
+                for nom, (taille, _) in sorted(avant.items()):
+                    with open(dossier / nom, "rb") as f:
+                        z.writestr(f"{dossier.name}/{nom}", f.read(taille))
+            if stable(avant, etat_du_monde(dossier)):
+                return empreinte(avant)
+        except FileNotFoundError:
+            pass  # fichier remplacé par le serveur pendant la lecture
+    stop("le serveur écrit sans arrêt dans la map, copie impossible pour le moment.")
+
+
+def verrouiller(archive):
+    """Une seule publication à la fois (tâche automatique et lancement à la main)."""
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    f = open(archive / ".verrou", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        stop("une publication est déjà en cours.")
+    return f
 
 
 def lire_nbt(donnees):
@@ -142,23 +213,47 @@ def main():
             stop("lance ce script sans sudo, sinon le portail ne pourra pas lire les fichiers.")
         os.umask(0o027)
         os.nice(10)  # le serveur Minecraft reste prioritaire
-    if not o.source.is_file():
+    vivant = o.source.is_dir()
+    if vivant and not (o.source / "level.dat").is_file():
+        stop(f"{o.source} n'est pas le dossier d'un monde (level.dat absent).")
+    if not vivant and not o.source.is_file():
         stop(f"fichier introuvable : {o.source}")
     o.archive.mkdir(exist_ok=True)
+    verrou = verrouiller(o.archive)  # gardé ouvert jusqu'à la fin
 
-    avant = o.source.stat()
+    signature = None
+    if vivant:
+        o.source = o.source.resolve()
+        etat = etat_du_monde(o.source)
+        poids = sum(t for t, _ in etat.values())
+        try:
+            deja = json.loads((o.archive / "actuelle.json").read_text("utf8")).get("empreinte")
+        except (FileNotFoundError, ValueError):
+            deja = None
+        if deja == empreinte(etat):
+            print("La map n'a pas changé, rien à publier.")
+            return
+    else:
+        avant = o.source.stat()
+        poids = avant.st_size
     libre = shutil.disk_usage(o.archive).free
-    if libre < avant.st_size * 2.5 + 1e9:
+    if libre < poids * 2.5 + 1e9:
         stop(f"pas assez de place : {libre / 1e9:.1f} Go libres.")
 
     temporaire = Path(tempfile.mkdtemp(prefix=".publication-", dir=o.archive))
     try:
-        print("Copie de la sauvegarde…")
         copie = temporaire / "source.zip"
-        shutil.copyfile(o.source, copie)
-        apres = o.source.stat()
-        if (avant.st_size, avant.st_mtime_ns) != (apres.st_size, apres.st_mtime_ns):
-            stop("la sauvegarde a changé pendant la copie. Attends qu'elle soit terminée.")
+        if vivant:
+            print("Copie de la map…")
+            signature = copier_monde(o.source, copie)
+            date = time.time()
+        else:
+            print("Copie de la sauvegarde…")
+            shutil.copyfile(o.source, copie)
+            apres = o.source.stat()
+            if (avant.st_size, avant.st_mtime_ns) != (apres.st_size, apres.st_mtime_ns):
+                stop("la sauvegarde a changé pendant la copie. Attends qu'elle soit terminée.")
+            date = avant.st_mtime
 
         try:
             z = zipfile.ZipFile(copie)
@@ -210,8 +305,9 @@ def main():
 
     infos = {
         "dossier": dossier,
-        "sauvegardeLe": datetime.fromtimestamp(avant.st_mtime, timezone.utc).isoformat(),
+        "sauvegardeLe": datetime.fromtimestamp(date, timezone.utc).isoformat(),
         "versionMinecraft": version,
+        "empreinte": signature,
         "fichiers": fichiers,
     }
     nouveau = o.archive / "actuelle.json.tmp"
