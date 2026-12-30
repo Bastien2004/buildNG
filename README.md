@@ -42,6 +42,8 @@ bash scripts/activer-maj-auto.sh
 Toutes les 30 minutes, la map du serveur Build est lue et publiée si elle a changé. Le serveur Minecraft
 n'est ni arrêté, ni modifié. Journal : `archive/maj-auto.log`. Pour arrêter : `bash scripts/activer-maj-auto.sh --arreter`.
 
+Pour mettre la map à jour tout de suite, sans attendre : `bash scripts/maj-map.sh`.
+
 ## Publier une sauvegarde à la main
 
 ```bash
